@@ -1,299 +1,491 @@
 @echo off
-setlocal enabledelayedexpansion
-title Samsung DeX Wireless Launcher (One UI 8 / 9+)
+setlocal EnableExtensions DisableDelayedExpansion
+title Samsung DeX Wireless Launcher
 
-set "SCRIPT_DIR=%~dp0"
-if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
-set "SCRCPY_DIR="
+:: ============================================================
+::  Samsung DeX Wireless Launcher  (v1.2.0)
+::  1-Click Zero-Prompt Mode  |  One UI 8 & 9+  |  scrcpy 5.2+
+:: ============================================================
+
+set "APP_DIR=%~dp0"
+set "BAT_PATH=%~f0"
+set "LAST_IP_FILE=%APP_DIR%last_ip.txt"
+set "SHORTCUT_PATH=%USERPROFILE%\Desktop\Samsung DeX.lnk"
 set "SCRCPY_EXE="
 set "ADB_EXE="
-set "TARGET_IP="
-set "PRESET_FLAGS="
 set "USB_SERIAL="
-set "USB_IP="
+set "TARGET="
+set "ADB_TARGET="
+set "LAST_IP="
+set "TRY_TARGET="
+set "RES=1920x1080/160"
+set "EXTRA_ARGS="
+set "MODE_LABEL=1080p Wireless"
 
+:: Parse optional power-user CLI flags (e.g. Launch_DeX.bat 2k screenoff)
+call :parse_args %*
+
+cls
+echo ============================================================
+echo   Samsung DeX Wireless Launcher  (v1.2.0)
+echo   1-Click Zero-Prompt Mode  ^|  Powered by scrcpy 5.2+
+echo ============================================================
 echo.
-echo ================================================================
-echo   Samsung DeX Wireless Launcher  -  One UI 8 / One UI 9+
-echo ================================================================
-echo.
 
-REM --- 1. Locate scrcpy.exe (script folder, scrcpy\, scrcpy-win*\, or PATH) ---
-if exist "%SCRIPT_DIR%\scrcpy.exe" (
-    set "SCRCPY_EXE=%SCRIPT_DIR%\scrcpy.exe"
-    set "SCRCPY_DIR=%SCRIPT_DIR%"
-    goto :found_scrcpy
-)
-if exist "%SCRIPT_DIR%\scrcpy\scrcpy.exe" (
-    set "SCRCPY_EXE=%SCRIPT_DIR%\scrcpy\scrcpy.exe"
-    set "SCRCPY_DIR=%SCRIPT_DIR%\scrcpy"
-    goto :found_scrcpy
-)
-for /d %%D in ("%SCRIPT_DIR%\scrcpy-win*") do (
-    if not defined SCRCPY_EXE if exist "%%~D\scrcpy.exe" (
-        set "SCRCPY_EXE=%%~D\scrcpy.exe"
-        set "SCRCPY_DIR=%%~D"
-    )
-)
-if defined SCRCPY_EXE goto :found_scrcpy
-for /f "delims=" %%P in ('where scrcpy.exe 2^>nul') do (
-    if not defined SCRCPY_EXE (
-        set "SCRCPY_EXE=%%~P"
-        for %%F in ("%%~P") do set "SCRCPY_DIR=%%~dpF"
-        if "!SCRCPY_DIR:~-1!"=="\" set "SCRCPY_DIR=!SCRCPY_DIR:~0,-1!"
-    )
-)
-if not defined SCRCPY_EXE goto :download_scrcpy
+:: ------------------------------------------------------------
+::  1. Locate scrcpy.exe (or silent auto-download)
+:: ------------------------------------------------------------
+call :find_scrcpy
+if defined SCRCPY_EXE goto :scrcpy_ready
 
-:found_scrcpy
-echo [OK] scrcpy found: !SCRCPY_EXE!
-goto :after_scrcpy
+echo [*] First-time setup: Downloading scrcpy automatically (takes ~5 seconds)...
+set "DEX_APP_DIR=%APP_DIR%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$ErrorActionPreference = 'Stop';" ^
+  "$ProgressPreference = 'SilentlyContinue';" ^
+  "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;" ^
+  "$appDir = $env:DEX_APP_DIR.TrimEnd('\');" ^
+  "$destDir = Join-Path $appDir 'scrcpy';" ^
+  "$apiUrl = 'https://api.github.com/repos/Genymobile/scrcpy/releases/latest';" ^
+  "$release = Invoke-RestMethod -Uri $apiUrl -Headers @{ 'User-Agent' = 'samsung-dex-wireless-launcher' };" ^
+  "$asset = $release.assets | Where-Object { $_.name -match '^scrcpy-win64-.*\.zip$' } | Select-Object -First 1;" ^
+  "if (-not $asset) { throw 'Could not find a scrcpy-win64-*.zip asset in the latest GitHub release.' }" ^
+  "$zipPath = Join-Path $appDir $asset.name;" ^
+  "Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -UseBasicParsing;" ^
+  "if (-not (Test-Path $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }" ^
+  "Expand-Archive -Path $zipPath -DestinationPath $destDir -Force;" ^
+  "if (-not (Test-Path (Join-Path $destDir 'scrcpy.exe'))) {" ^
+  "  $nested = Get-ChildItem -Path $destDir -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'scrcpy.exe') } | Select-Object -First 1;" ^
+  "  if ($nested) {" ^
+  "    Get-ChildItem -Path $nested.FullName -Force | Move-Item -Destination $destDir -Force;" ^
+  "    Remove-Item -Path $nested.FullName -Recurse -Force;" ^
+  "  }" ^
+  "}" ^
+  "Remove-Item -Path $zipPath -Force -ErrorAction SilentlyContinue;" ^
+  "Write-Host ('[+] Installed scrcpy ' + $release.tag_name + '.')"
 
-:download_scrcpy
-echo [!] scrcpy 5.2+ was not found on this PC.
-set "DL_ANSWER="
-set /p "DL_ANSWER=scrcpy 5.2+ not found. Download latest Windows x64 release automatically? [Y/N]: "
-if /i not "!DL_ANSWER!"=="Y" (
+if errorlevel 1 (
     echo.
-    echo Download cancelled. Please install scrcpy 5.2+ manually from:
-    echo   https://github.com/Genymobile/scrcpy/releases
-    echo and place scrcpy.exe in this folder (or in a scrcpy\ subfolder), then run again.
-    pause
-    exit /b 1
+    echo [ERROR] Automatic scrcpy download failed.
+    goto :scrcpy_missing
 )
 
-set "SCRCPY_DIR=%SCRIPT_DIR%\scrcpy"
-if not exist "!SCRCPY_DIR!" mkdir "!SCRCPY_DIR!"
-set "ZIP_PATH=%TEMP%\scrcpy-win64-latest.zip"
-echo.
-echo Downloading the latest scrcpy Windows x64 release from GitHub...
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; ^
-   $ErrorActionPreference='Stop'; ^
-   $rel=Invoke-RestMethod -Uri 'https://api.github.com/repos/Genymobile/scrcpy/releases/latest' -Headers @{'User-Agent'='samsung-dex-wireless-launcher'}; ^
-   $asset=$rel.assets | Where-Object { $_.name -like 'scrcpy-win64-*.zip' } | Select-Object -First 1; ^
-   if (-not $asset) { throw 'No scrcpy-win64-*.zip asset found in the latest release.' }; ^
-   Invoke-WebRequest -Uri $asset.browser_download_url -OutFile '%ZIP_PATH%' -UseBasicParsing; ^
-   Write-Host ('Downloaded ' + $asset.name)"
-if errorlevel 1 (
-    echo [ERROR] Could not download scrcpy. Check your internet connection and try again.
-    pause
-    exit /b 1
+call :find_scrcpy
+if not defined SCRCPY_EXE (
+    echo.
+    echo [ERROR] Download finished, but scrcpy.exe was not found.
+    goto :scrcpy_missing
 )
 
-echo Extracting into "!SCRCPY_DIR!" ...
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ErrorActionPreference='Stop'; ^
-   $dest='%SCRCPY_DIR%'; ^
-   $tmp=Join-Path $env:TEMP ('scrcpy-extract-' + [guid]::NewGuid().ToString('N')); ^
-   Expand-Archive -Path '%ZIP_PATH%' -DestinationPath $tmp -Force; ^
-   $exe=Get-ChildItem -Path $tmp -Filter 'scrcpy.exe' -Recurse -File | Select-Object -First 1; ^
-   if (-not $exe) { throw 'scrcpy.exe was not found in the downloaded archive.' }; ^
-   Get-ChildItem -Path $exe.DirectoryName -Force | Copy-Item -Destination $dest -Recurse -Force; ^
-   Remove-Item -Path $tmp -Recurse -Force; ^
-   Remove-Item -Path '%ZIP_PATH%' -Force -ErrorAction SilentlyContinue"
-if errorlevel 1 (
-    echo [ERROR] Could not extract scrcpy. Delete "%SCRCPY_DIR%" and try again.
-    pause
-    exit /b 1
-)
-set "SCRCPY_EXE=%SCRCPY_DIR%\scrcpy.exe"
-if not exist "!SCRCPY_EXE!" (
-    echo [ERROR] scrcpy.exe is missing after extraction. Please install it manually.
-    pause
-    exit /b 1
-)
-echo [OK] scrcpy installed to !SCRCPY_DIR!
-
-:after_scrcpy
-if exist "%SCRCPY_DIR%\adb.exe" (
-    set "ADB_EXE=%SCRCPY_DIR%\adb.exe"
-) else (
-    for /f "delims=" %%A in ('where adb.exe 2^>nul') do (
-        if not defined ADB_EXE set "ADB_EXE=%%~A"
+:scrcpy_ready
+if not exist "%ADB_EXE%" (
+    where "%ADB_EXE%" >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] adb.exe was not found next to scrcpy.exe or in PATH.
+        echo         Please check your scrcpy installation and try again.
+        pause
+        exit /b 1
     )
 )
-if not defined ADB_EXE set "ADB_EXE=adb"
 
-REM --- 2. Auto-create a Desktop shortcut on first run ---
-set "SHORTCUT=%USERPROFILE%\Desktop\Samsung DeX.lnk"
-if not exist "!SHORTCUT!" (
-    echo Creating Desktop shortcut "Samsung DeX.lnk" ...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-      "$ws=New-Object -ComObject WScript.Shell; ^
-       $sc=$ws.CreateShortcut('%SHORTCUT%'); ^
-       $sc.TargetPath='%~f0'; ^
-       $sc.WorkingDirectory='%SCRCPY_DIR%'; ^
-       $sc.IconLocation='%SCRCPY_EXE%,0'; ^
-       $sc.Description='Wireless Samsung DeX Launcher (One UI 8/9+)'; ^
-       $sc.Save()" >nul 2>&1
+:: ------------------------------------------------------------
+::  2. Auto-create Desktop Shortcut on first run
+:: ------------------------------------------------------------
+if not exist "%SHORTCUT_PATH%" (
+    if exist "%USERPROFILE%\Desktop" (
+        set "DEX_APP_DIR=%APP_DIR%"
+        set "DEX_BAT_PATH=%BAT_PATH%"
+        set "DEX_SCRCPY_EXE=%SCRCPY_EXE%"
+        set "DEX_SHORTCUT_PATH=%SHORTCUT_PATH%"
+        powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+          "$wsh = New-Object -ComObject WScript.Shell;" ^
+          "$sc = $wsh.CreateShortcut($env:DEX_SHORTCUT_PATH);" ^
+          "$sc.TargetPath = $env:DEX_BAT_PATH;" ^
+          "$sc.WorkingDirectory = $env:DEX_APP_DIR.TrimEnd('\');" ^
+          "$sc.IconLocation = ($env:DEX_SCRCPY_EXE + ',0');" ^
+          "$sc.Description = 'Launch Samsung DeX Wirelessly via scrcpy';" ^
+          "$sc.Save()" >nul 2>&1
+        if not errorlevel 1 (
+            echo [+] Created Desktop shortcut: Samsung DeX.lnk
+        )
+    )
 )
 
-REM --- 3. Automatic USB-to-Wi-Fi bridge & phone IP detection ---
-for /f "tokens=1,2" %%A in ('"%ADB_EXE%" devices 2^>nul') do (
+"%ADB_EXE%" start-server >nul 2>&1
+
+:: ------------------------------------------------------------
+::  3. Automatic Device Discovery Chain (Zero Prompts)
+:: ------------------------------------------------------------
+:discovery_start
+set "USB_SERIAL="
+set "TARGET="
+set "ADB_TARGET="
+set "LAST_IP="
+set "TRY_TARGET="
+
+:: --- Priority 1: Authorized USB device plugged in ---
+set "TMP_DEVICES=%TEMP%\dex_adb_devices_%RANDOM%.txt"
+"%ADB_EXE%" devices > "%TMP_DEVICES%" 2>nul
+for /f "usebackq tokens=1,2" %%A in ("%TMP_DEVICES%") do (
     if /i "%%B"=="device" (
-        echo(%%A | findstr /c:":" >nul
-        if errorlevel 1 if not defined USB_SERIAL set "USB_SERIAL=%%A"
-    )
-)
-
-if defined USB_SERIAL (
-    echo [USB] Authorized USB device detected: !USB_SERIAL!
-    echo [USB] Switching ADB to TCP/IP mode on port 5555 ...
-    "%ADB_EXE%" -s !USB_SERIAL! tcpip 5555 >nul 2>&1
-    if errorlevel 1 "%ADB_EXE%" tcpip 5555 >nul 2>&1
-
-    for /f "tokens=*" %%L in ('"%ADB_EXE%" -s !USB_SERIAL! shell ip route 2^>nul') do (
-        if not defined USB_IP (
-            set "ROUTE=%%L"
-            if "!ROUTE:src =!" neq "!ROUTE!" (
-                for /f "tokens=1" %%I in ("!ROUTE:*src =!") do (
-                    echo(%%I | findstr /r "^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul
-                    if not errorlevel 1 set "USB_IP=%%I"
-                )
-            )
-        )
-    )
-
-    if defined USB_IP (
-        >"%SCRCPY_DIR%\last_ip.txt" echo !USB_IP!
-        set "TARGET_IP=!USB_IP!"
-        echo.
-        echo USB detected! Wireless mode enabled for !USB_IP!. You can unplug your USB cable now.
-        timeout /t 2 /nobreak >nul
-        goto :choose_preset
-    )
-    echo [WARN] Could not read the phone Wi-Fi IP from "ip route"; falling back to manual entry.
-)
-
-REM --- 4. Smart IP prompt, saved IP reuse, and local /24 subnet scan ---
-:ip_prompt
-set "SAVED_IP="
-if exist "%SCRCPY_DIR%\last_ip.txt" (
-    set /p "SAVED_IP=" < "%SCRCPY_DIR%\last_ip.txt"
-)
-echo.
-echo Enter a phone IP (192.168.x.x), a Wireless Debugging IP:Port (192.168.x.x:port),
-echo or type "scan" to auto-detect Galaxy devices on your local network.
-if defined SAVED_IP (
-    echo Last saved device: !SAVED_IP!
-    set "TARGET_IP="
-    set /p "TARGET_IP=IP / IP:Port / scan [Enter = !SAVED_IP!]: "
-    if not defined TARGET_IP set "TARGET_IP=!SAVED_IP!"
-) else (
-    set "TARGET_IP="
-    set /p "TARGET_IP=IP / IP:Port / scan: "
-)
-if not defined TARGET_IP goto :ip_prompt
-if /i "!TARGET_IP!"=="scan" goto :do_scan
-
-set "IP_ONLY=!TARGET_IP::=!"
-echo(!IP_ONLY! | findstr /r "^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul
-if errorlevel 1 (
-    echo [ERROR] Invalid IP address. Use 192.168.x.x, 192.168.x.x:port, or "scan".
-    goto :ip_prompt
-)
-if "!TARGET_IP!" neq "!IP_ONLY!" (
-    for /f "tokens=2 delims=:" %%P in ("!TARGET_IP!") do (
-        echo(%%P | findstr /r "^[0-9][0-9]*$" >nul
+        echo(%%A| findstr /c:":" /c:"_adb-tls-connect" /c:"emulator-" >nul
         if errorlevel 1 (
-            echo [ERROR] Invalid port number after the colon.
-            goto :ip_prompt
+            if not defined USB_SERIAL set "USB_SERIAL=%%A"
         )
     )
 )
->"%SCRCPY_DIR%\last_ip.txt" echo !TARGET_IP!
-goto :choose_preset
+if exist "%TMP_DEVICES%" del /q "%TMP_DEVICES%" >nul 2>&1
 
-:do_scan
-echo.
-echo Scanning the active local /24 subnet for devices listening on TCP port 5555 ...
-set "SCAN_FILE=%SCRCPY_DIR%\scan_results.txt"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='SilentlyContinue'; $ip=(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.PrefixLength -ge 16 -and $_.PrefixLength -le 24 } | Sort-Object SkipAsSource | Select-Object -First 1).IPAddress; if (-not $ip) { 'NO_SUBNET'; exit 0 }; $p=$ip.Split('.'); $prefix=$p[0]+'.'+$p[1]+'.'+$p[2]; $tasks=@(); for ($i=1; $i -le 254; $i++) { $c=New-Object System.Net.Sockets.TcpClient; $ar=$c.BeginConnect($prefix+'.'+$i,5555,$null,$null); $tasks += [PSCustomObject]@{C=$c;A=$ar;H=($prefix+'.'+$i)} }; $found=@(); foreach ($t in $tasks) { $ok=$t.A.AsyncWaitHandle.WaitOne(120); if ($ok -and $t.C.Connected) { $found += $t.H }; $t.C.Close() }; if ($found.Count -eq 0) { 'NONE' } else { $found }" > "!SCAN_FILE!"
+if not defined USB_SERIAL goto :try_saved_ip
 
-set "FOUND_IP="
-for /f "usebackq tokens=*" %%R in ("!SCAN_FILE!") do (
-    if not defined FOUND_IP (
-        if /i not "%%R"=="NONE" if /i not "%%R"=="NO_SUBNET" set "FOUND_IP=%%R"
+echo [*] USB Galaxy device detected (%USB_SERIAL%). Enabling wireless mode...
+"%ADB_EXE%" -s "%USB_SERIAL%" tcpip 5555 >nul 2>&1
+if errorlevel 1 (
+    echo [!] Could not switch USB device to TCP/IP mode. Trying wireless fallback...
+    goto :try_saved_ip
+)
+
+set "TMP_IP=%TEMP%\dex_usb_ip_%RANDOM%.txt"
+if exist "%TMP_IP%" del /q "%TMP_IP%" >nul 2>&1
+set "DEX_ADB_EXE=%ADB_EXE%"
+set "DEX_USB_SERIAL=%USB_SERIAL%"
+set "DEX_IP_OUT=%TMP_IP%"
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$ErrorActionPreference = 'SilentlyContinue';" ^
+  "$adb = $env:DEX_ADB_EXE;" ^
+  "$ser = $env:DEX_USB_SERIAL;" ^
+  "$foundIp = $null;" ^
+  "for ($attempt = 0; $attempt -lt 4; $attempt++) {" ^
+  "  Start-Sleep -Milliseconds 700;" ^
+  "  $out = & $adb -s $ser shell ip route 2>$null;" ^
+  "  if ($out) {" ^
+  "    $wlan = $out | Where-Object { $_ -match 'wlan' -and $_ -match '\bsrc\s+(\d{1,3}(?:\.\d{1,3}){3})' } | Select-Object -First 1;" ^
+  "    if ($wlan -and ($wlan -match '\bsrc\s+(\d{1,3}(?:\.\d{1,3}){3})')) { $foundIp = $Matches[1]; break }" ^
+  "    $any = $out | Where-Object { $_ -match '\bsrc\s+(\d{1,3}(?:\.\d{1,3}){3})' -and $_ -notmatch '\bsrc\s+127\.' } | Select-Object -First 1;" ^
+  "    if ($any -and ($any -match '\bsrc\s+(\d{1,3}(?:\.\d{1,3}){3})')) { $foundIp = $Matches[1]; break }" ^
+  "  }" ^
+  "}" ^
+  "if ($foundIp) { Set-Content -Path $env:DEX_IP_OUT -Value $foundIp -NoNewline }"
+
+if exist "%TMP_IP%" (
+    for /f "usebackq delims=" %%I in ("%TMP_IP%") do (
+        if not defined TARGET set "TARGET=%%I"
     )
-)
-if not defined FOUND_IP (
-    echo [WARN] No device answered on port 5555. Make sure Wireless debugging / adb tcpip 5555
-    echo        is enabled on your phone, then try again or enter the IP manually.
-    del "!SCAN_FILE!" >nul 2>&1
-    goto :ip_prompt
-)
-echo [OK] Device(s) listening on port 5555:
-type "!SCAN_FILE!"
-del "!SCAN_FILE!" >nul 2>&1
-set "TARGET_IP=!FOUND_IP!"
->"%SCRCPY_DIR%\last_ip.txt" echo !TARGET_IP!
-echo Using !TARGET_IP! (enter a specific IP at the prompt to pick a different one).
-
-REM --- 5. Display, FPS & Battery Presets Menu ---
-:choose_preset
-echo.
-echo ----------------------------------------------------------------
-echo   Display, FPS ^& Battery Presets
-echo ----------------------------------------------------------------
-echo   [1] Standard 1080p Wireless
-echo   [2] Crisp 2K / QHD
-echo   [3] Battery Saver (Phone Screen Off)
-echo   [4] Low-Latency / Weak Wi-Fi
-echo.
-set "PRESET="
-set /p "PRESET=Choose preset [1]: "
-if not defined PRESET set "PRESET=1"
-if "!PRESET!"=="1" set "PRESET_FLAGS=--new-display=1920x1080/160 --vd-desktop-mode --stay-awake"
-if "!PRESET!"=="2" set "PRESET_FLAGS=--new-display=2560x1440/213 --vd-desktop-mode --stay-awake"
-if "!PRESET!"=="3" set "PRESET_FLAGS=--new-display=1920x1080/160 --vd-desktop-mode --stay-awake --turn-screen-off"
-if "!PRESET!"=="4" set "PRESET_FLAGS=--new-display=1920x1080/160 --vd-desktop-mode --stay-awake -b 8M --max-fps 60"
-if not defined PRESET_FLAGS (
-    echo [WARN] Invalid choice; using [1] Standard 1080p Wireless.
-    set "PRESET_FLAGS=--new-display=1920x1080/160 --vd-desktop-mode --stay-awake"
+    del /q "%TMP_IP%" >nul 2>&1
 )
 
-REM --- 6. Connect & launch wireless DeX ---
-:launch
-echo.
-echo Connecting to !TARGET_IP! ...
+if defined TARGET (
+    >"%LAST_IP_FILE%" echo(%TARGET%
+    echo [+] Wireless mode enabled! You can unplug your USB cable now.
+    echo [*] Connecting wirelessly to %TARGET%:5555...
+    "%ADB_EXE%" disconnect >nul 2>&1
+    set "ADB_TARGET=%TARGET%:5555"
+    call :connect_adb_retry
+    goto :launch_dex
+)
+
+echo [!] USB wireless mode enabled, but no Wi-Fi IP found. Make sure Wi-Fi is ON.
+
+:: --- Priority 2: Saved Wi-Fi IP from last_ip.txt ---
+:try_saved_ip
+if not exist "%LAST_IP_FILE%" goto :try_auto_scan
+
+for /f "usebackq tokens=* delims=" %%L in ("%LAST_IP_FILE%") do (
+    if not defined LAST_IP set "LAST_IP=%%L"
+)
+if not defined LAST_IP goto :try_auto_scan
+
+set "USER_INPUT=%LAST_IP%"
+call :trim_input
+set "LAST_IP=%USER_INPUT%"
+if not defined LAST_IP goto :try_auto_scan
+
+call :normalize_target "%LAST_IP%"
+echo [*] Connecting to saved Galaxy IP (%TRY_TARGET%)...
 "%ADB_EXE%" disconnect >nul 2>&1
-echo(!TARGET_IP! | findstr /c:":" >nul
-if not errorlevel 1 (
-    set "CONN_OUT="
-    for /f "tokens=*" %%C in ('"%ADB_EXE%" connect !TARGET_IP! 2^>nul') do (
-        set "CONN_OUT=%%C"
-        echo %%C
-    )
-    echo(!CONN_OUT! | findstr /i /c:"failed" >nul
-    if not errorlevel 1 goto :error_troubleshoot
-    "!SCRCPY_EXE!" -s !TARGET_IP! !PRESET_FLAGS!
-) else (
-    "!SCRCPY_EXE!" --tcpip=!TARGET_IP! !PRESET_FLAGS!
-)
-if errorlevel 1 goto :error_troubleshoot
-echo.
-echo DeX session closed.
-pause
-exit /b 0
+"%ADB_EXE%" connect "%TRY_TARGET%" >nul 2>&1
 
-:error_troubleshoot
+call :check_adb_connected "%TRY_TARGET%"
+if not errorlevel 1 (
+    set "ADB_TARGET=%TRY_TARGET%"
+    goto :launch_dex
+)
+
+:: --- Priority 3: Automatic parallel /24 subnet scan (port 5555) ---
+:try_auto_scan
+echo [*] Auto-scanning your Wi-Fi network for your Galaxy phone...
+set "TMP_SCAN=%TEMP%\dex_scan_%RANDOM%.txt"
+if exist "%TMP_SCAN%" del /q "%TMP_SCAN%" >nul 2>&1
+set "DEX_SCAN_OUT=%TMP_SCAN%"
+set "DEX_ADB_EXE=%ADB_EXE%"
+
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$ErrorActionPreference = 'SilentlyContinue';" ^
+  "$route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric, InterfaceMetric | Select-Object -First 1;" ^
+  "$myIp = $null;" ^
+  "if ($route) {" ^
+  "  $myIp = (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress;" ^
+  "}" ^
+  "if (-not $myIp) {" ^
+  "  $myIp = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress;" ^
+  "}" ^
+  "if (-not $myIp) { exit 2 }" ^
+  "$parts = $myIp -split '\.';" ^
+  "$prefix = ($parts[0..2] -join '.');" ^
+  "$myLast = [int]$parts[3];" ^
+  "$probes = @();" ^
+  "1..254 | ForEach-Object {" ^
+  "  if ($_ -ne $myLast) {" ^
+  "    $ip = $prefix + '.' + $_;" ^
+  "    $client = New-Object System.Net.Sockets.TcpClient;" ^
+  "    try {" ^
+  "      $ar = $client.BeginConnect($ip, 5555, $null, $null);" ^
+  "      $probes += [pscustomobject]@{ IP = $ip; Client = $client; AR = $ar };" ^
+  "    } catch { $client.Close() }" ^
+  "  }" ^
+  "};" ^
+  "$deadline = (Get-Date).AddMilliseconds(1200);" ^
+  "while ((Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }" ^
+  "$found = @();" ^
+  "foreach ($p in $probes) {" ^
+  "  try {" ^
+  "    if ($p.AR.IsCompleted -and $p.Client.Connected) {" ^
+  "      $p.Client.EndConnect($p.AR);" ^
+  "      $found += $p.IP;" ^
+  "    }" ^
+  "  } catch {}" ^
+  "  finally { $p.Client.Close() }" ^
+  "}" ^
+  "if ($found.Count -eq 0) { exit 1 }" ^
+  "$adb = $env:DEX_ADB_EXE;" ^
+  "$samsung = @();" ^
+  "foreach ($ip in $found) {" ^
+  "  $endpoint = $ip + ':5555';" ^
+  "  & $adb connect $endpoint 2>&1 | Out-Null;" ^
+  "  $mfg = (& $adb -s $endpoint shell getprop ro.product.manufacturer 2>$null);" ^
+  "  if ($mfg -and ($mfg.Trim() -match 'samsung')) { $samsung += $ip }" ^
+  "}" ^
+  "$picked = $null;" ^
+  "if ($samsung.Count -ge 1) { $picked = $samsung[0] }" ^
+  "elseif ($found.Count -eq 1) { $picked = $found[0] }" ^
+  "foreach ($ip in $found) {" ^
+  "  if ($ip -ne $picked) { & $adb disconnect ($ip + ':5555') 2>&1 | Out-Null }" ^
+  "}" ^
+  "if ($picked) { Set-Content -Path $env:DEX_SCAN_OUT -Value $picked -NoNewline; exit 0 }" ^
+  "exit 1"
+
+set "TARGET="
+if exist "%TMP_SCAN%" (
+    for /f "usebackq delims=" %%S in ("%TMP_SCAN%") do set "TARGET=%%S"
+    del /q "%TMP_SCAN%" >nul 2>&1
+)
+
+if defined TARGET (
+    >"%LAST_IP_FILE%" echo(%TARGET%
+    set "ADB_TARGET=%TARGET%:5555"
+    echo [+] Found Galaxy phone at %TARGET%!
+    goto :launch_dex
+)
+
+:: --- Priority 4: Manual fallback (only if USB, saved IP, and scan all failed) ---
+:manual_fallback
 echo.
-echo ================================================================
-echo   Could not start wireless DeX - troubleshooting checklist
-echo ================================================================
-echo   1. Phone and PC must be on the SAME Wi-Fi (no Guest Wi-Fi / AP
-echo      isolation, no PC VPN, and avoid Mobile Data while connecting).
-echo   2. On the phone: Settings ^> Developer options ^> enable USB debugging
-echo      (or Wireless debugging), "Enable freeform windows on secondary
-echo      display", and "Force desktop mode". Reboot once after enabling.
-echo   3. Allow the USB debugging RSA authorization prompt on the phone.
-echo   4. Plug in USB once so this launcher can re-run "adb tcpip 5555".
-echo   5. Check Windows Firewall is not blocking adb / port 5555.
-echo   6. One UI resets TCP/IP mode on reboot; reserving a static IP for
-echo      your phone in the router prevents IP changes.
-echo   7. Run "scan" to re-discover the phone IP, or verify it under
-echo      Settings ^> Connections ^> Wi-Fi ^> IP address on the phone.
-echo ================================================================
+echo Could not auto-detect your Galaxy phone. Plug in USB once OR type your phone's IP:
+echo   (Or plug in USB now and just press Enter to retry automatically.)
+echo.
+set "USER_INPUT="
+set /p "USER_INPUT=Phone IP (or IP:Port): "
+call :trim_input
+
+if not defined USER_INPUT (
+    echo.
+    goto :discovery_start
+)
+
+>"%LAST_IP_FILE%" echo(%USER_INPUT%
+call :normalize_target "%USER_INPUT%"
+set "ADB_TARGET=%TRY_TARGET%"
+echo [*] Connecting to %ADB_TARGET%...
+"%ADB_EXE%" disconnect >nul 2>&1
+"%ADB_EXE%" connect "%ADB_TARGET%"
+
+:: ------------------------------------------------------------
+::  4. Wake Virtual Display & Launch Samsung DeX
+:: ------------------------------------------------------------
+:launch_dex
+echo [*] Waking Galaxy display to prevent blank screen...
+"%ADB_EXE%" -s "%ADB_TARGET%" shell input keyevent KEYCODE_WAKEUP >nul 2>&1
+
+echo [+] Launching Samsung DeX (%MODE_LABEL%) on %ADB_TARGET%...
+echo     Shortcuts: Alt+F = Fullscreen  ^|  Alt+O = Phone Screen Off  ^|  Alt+Shift+O = On
+echo.
+
+"%SCRCPY_EXE%" -s "%ADB_TARGET%" --new-display=%RES% --vd-desktop-mode --stay-awake%EXTRA_ARGS%
+set "SCRCPY_RC=%ERRORLEVEL%"
+
+if "%SCRCPY_RC%"=="0" (
+    echo.
+    echo [+] Samsung DeX session closed cleanly.
+    exit /b 0
+)
+
+echo.
+echo ============================================================
+echo   [ERROR] scrcpy exited with code %SCRCPY_RC%
+echo ============================================================
+echo   Quick troubleshooting:
+echo     1. Confirm your PC and Galaxy phone are on the SAME Wi-Fi
+echo        (turn off VPNs and router AP/client isolation).
+echo     2. After a phone reboot, plug in USB once and double-click
+echo        Launch_DeX.bat (Android resets wireless port 5555 on reboot).
+echo     3. Unlock your phone and tap "Allow" on the debugging prompt.
+echo     4. Ensure scrcpy is v5.2 or newer (--vd-desktop-mode support).
+echo     5. On weak Wi-Fi, run: Launch_DeX.bat lowlatency
+echo ============================================================
+echo.
+pause
+exit /b %SCRCPY_RC%
+
+:scrcpy_missing
+echo.
+echo Download scrcpy 5.2+ for Windows x64 manually from:
+echo   https://github.com/Genymobile/scrcpy/releases/latest
+echo Extract it next to Launch_DeX.bat (or into a "scrcpy" subfolder),
+echo then double-click Launch_DeX.bat again.
+echo.
 pause
 exit /b 1
+
+:: ------------------------------------------------------------
+::  Helper: Parse optional power-user CLI flags
+:: ------------------------------------------------------------
+:parse_args
+if "%~1"=="" exit /b 0
+if /i "%~1"=="2k" (
+    set "RES=2560x1440/213"
+    set "MODE_LABEL=2K / QHD Wireless"
+)
+if /i "%~1"=="qhd" (
+    set "RES=2560x1440/213"
+    set "MODE_LABEL=2K / QHD Wireless"
+)
+if /i "%~1"=="screenoff" (
+    set "EXTRA_ARGS=%EXTRA_ARGS% --turn-screen-off"
+    set "MODE_LABEL=%MODE_LABEL% + Screen Off"
+)
+if /i "%~1"=="battery" (
+    set "EXTRA_ARGS=%EXTRA_ARGS% --turn-screen-off"
+    set "MODE_LABEL=%MODE_LABEL% + Screen Off"
+)
+if /i "%~1"=="lowlatency" (
+    set "EXTRA_ARGS=%EXTRA_ARGS% -b 8M --max-fps 60"
+    set "MODE_LABEL=%MODE_LABEL% + Low-Latency"
+)
+if /i "%~1"=="weakwifi" (
+    set "EXTRA_ARGS=%EXTRA_ARGS% -b 8M --max-fps 60"
+    set "MODE_LABEL=%MODE_LABEL% + Low-Latency"
+)
+if /i "%~1"=="8m" (
+    set "EXTRA_ARGS=%EXTRA_ARGS% -b 8M --max-fps 60"
+    set "MODE_LABEL=%MODE_LABEL% + Low-Latency"
+)
+shift
+goto :parse_args
+
+:: ------------------------------------------------------------
+::  Helper: Retry adb connect right after adb tcpip 5555
+:: ------------------------------------------------------------
+:connect_adb_retry
+set "RETRY_COUNT=0"
+:connect_adb_loop
+set /a RETRY_COUNT+=1
+"%ADB_EXE%" connect "%ADB_TARGET%" >nul 2>&1
+call :check_adb_connected "%ADB_TARGET%"
+if not errorlevel 1 exit /b 0
+if %RETRY_COUNT% geq 4 exit /b 1
+powershell -NoProfile -Command "Start-Sleep -Milliseconds 700" >nul 2>&1
+goto :connect_adb_loop
+
+:: ------------------------------------------------------------
+::  Helper: Verify ADB target shows state "device"
+:: ------------------------------------------------------------
+:check_adb_connected
+set "CHK_TARGET=%~1"
+set "CHK_OK=0"
+set "TMP_CHK=%TEMP%\dex_chk_%RANDOM%.txt"
+"%ADB_EXE%" devices > "%TMP_CHK%" 2>nul
+for /f "usebackq tokens=1,2" %%A in ("%TMP_CHK%") do (
+    if /i "%%A"=="%CHK_TARGET%" (
+        if /i "%%B"=="device" set "CHK_OK=1"
+    )
+)
+if exist "%TMP_CHK%" del /q "%TMP_CHK%" >nul 2>&1
+if "%CHK_OK%"=="1" exit /b 0
+exit /b 1
+
+:: ------------------------------------------------------------
+::  Helper: Normalize IP to IP:5555 if no port provided
+:: ------------------------------------------------------------
+:normalize_target
+set "RAW_T=%~1"
+echo(%RAW_T%| findstr /c:":" >nul
+if errorlevel 1 (
+    set "TRY_TARGET=%RAW_T%:5555"
+) else (
+    set "TRY_TARGET=%RAW_T%"
+)
+exit /b 0
+
+:: ------------------------------------------------------------
+::  Helper: Trim leading and trailing spaces from USER_INPUT
+:: ------------------------------------------------------------
+:trim_input
+if not defined USER_INPUT exit /b 0
+for /f "tokens=* delims= " %%T in ("%USER_INPUT%") do set "USER_INPUT=%%T"
+if not defined USER_INPUT exit /b 0
+:trim_input_right
+if "%USER_INPUT:~-1%"==" " (
+    set "USER_INPUT=%USER_INPUT:~0,-1%"
+    goto :trim_input_right
+)
+exit /b 0
+
+:: ------------------------------------------------------------
+::  Helper: Search for scrcpy.exe and matching adb.exe
+:: ------------------------------------------------------------
+:find_scrcpy
+set "SCRCPY_EXE="
+set "ADB_EXE="
+
+if exist "%APP_DIR%scrcpy.exe" (
+    set "SCRCPY_EXE=%APP_DIR%scrcpy.exe"
+    goto :resolve_adb
+)
+if exist "%APP_DIR%scrcpy\scrcpy.exe" (
+    set "SCRCPY_EXE=%APP_DIR%scrcpy\scrcpy.exe"
+    goto :resolve_adb
+)
+for /d %%D in ("%APP_DIR%scrcpy-win*") do (
+    if not defined SCRCPY_EXE (
+        if exist "%%~fD\scrcpy.exe" set "SCRCPY_EXE=%%~fD\scrcpy.exe"
+    )
+)
+if defined SCRCPY_EXE goto :resolve_adb
+
+for /f "usebackq delims=" %%P in (`where scrcpy.exe 2^>nul`) do (
+    if not defined SCRCPY_EXE set "SCRCPY_EXE=%%~fP"
+)
+if not defined SCRCPY_EXE exit /b 1
+
+:resolve_adb
+for %%F in ("%SCRCPY_EXE%") do (
+    if exist "%%~dpFadb.exe" set "ADB_EXE=%%~dpFadb.exe"
+)
+if not defined ADB_EXE (
+    for /f "usebackq delims=" %%A in (`where adb.exe 2^>nul`) do (
+        if not defined ADB_EXE set "ADB_EXE=%%~fA"
+    )
+)
+if not defined ADB_EXE set "ADB_EXE=adb.exe"
+exit /b 0
