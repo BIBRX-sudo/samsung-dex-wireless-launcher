@@ -1,10 +1,21 @@
+# .NET build & publish outputs
+bin/
+obj/
+publish/
+
+# Saved launcher settings & cached device address
+config.json
 last_ip.txt
+
+# Bundled / auto-downloaded scrcpy binaries & archives
 scrcpy/
 scrcpy-win*/
 *.zip
 *.exe
 *.dll
 *.jar
+
+# Local shortcuts & OS metadata
 *.lnk
 Thumbs.db
 .DS_Store

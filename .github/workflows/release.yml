@@ -1,0 +1,43 @@
+name: Build and Release DeXLauncher
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish DeXLauncher (single-file win-x64)
+        run: dotnet publish src/DeXLauncher/DeXLauncher.csproj -c Release -r win-x64 -o publish
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeXLauncher-win-x64
+          path: |
+            publish/DeXLauncher.exe
+            Launch_DeX.bat
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            publish/DeXLauncher.exe
+            Launch_DeX.bat

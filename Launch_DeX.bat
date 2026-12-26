@@ -3,7 +3,7 @@ setlocal EnableExtensions DisableDelayedExpansion
 title Samsung DeX Wireless Launcher
 
 :: ============================================================
-::  Samsung DeX Wireless Launcher  (v1.2.0)
+::  Samsung DeX Wireless Launcher  (v2.0.0)
 ::  1-Click Zero-Prompt Mode  |  One UI 8 & 9+  |  scrcpy 5.2+
 :: ============================================================
 
@@ -19,15 +19,16 @@ set "ADB_TARGET="
 set "LAST_IP="
 set "TRY_TARGET="
 set "RES=1920x1080/160"
+set "VIDEO_ARGS=--video-codec=h265 --video-bit-rate=25M"
 set "EXTRA_ARGS="
-set "MODE_LABEL=1080p Wireless"
+set "MODE_LABEL=1080p H.265 Wireless"
 
 :: Parse optional power-user CLI flags (e.g. Launch_DeX.bat 2k screenoff)
 call :parse_args %*
 
 cls
 echo ============================================================
-echo   Samsung DeX Wireless Launcher  (v1.2.0)
+echo   Samsung DeX Wireless Launcher  (v2.0.0)
 echo   1-Click Zero-Prompt Mode  ^|  Powered by scrcpy 5.2+
 echo ============================================================
 echo.
@@ -321,7 +322,7 @@ echo [+] Launching Samsung DeX (%MODE_LABEL%) on %ADB_TARGET%...
 echo     Shortcuts: Alt+F = Fullscreen  ^|  Alt+O = Phone Screen Off  ^|  Alt+Shift+O = On
 echo.
 
-"%SCRCPY_EXE%" -s "%ADB_TARGET%" --new-display=%RES% --vd-desktop-mode --stay-awake%EXTRA_ARGS%
+"%SCRCPY_EXE%" -s "%ADB_TARGET%" --new-display=%RES% --vd-desktop-mode %VIDEO_ARGS% --stay-awake%EXTRA_ARGS%
 set "SCRCPY_RC=%ERRORLEVEL%"
 
 if "%SCRCPY_RC%"=="0" (
@@ -379,15 +380,15 @@ if /i "%~1"=="battery" (
     set "MODE_LABEL=%MODE_LABEL% + Screen Off"
 )
 if /i "%~1"=="lowlatency" (
-    set "EXTRA_ARGS=%EXTRA_ARGS% -b 8M --max-fps 60"
+    set "VIDEO_ARGS=-b 8M --max-fps 60"
     set "MODE_LABEL=%MODE_LABEL% + Low-Latency"
 )
 if /i "%~1"=="weakwifi" (
-    set "EXTRA_ARGS=%EXTRA_ARGS% -b 8M --max-fps 60"
+    set "VIDEO_ARGS=-b 8M --max-fps 60"
     set "MODE_LABEL=%MODE_LABEL% + Low-Latency"
 )
 if /i "%~1"=="8m" (
-    set "EXTRA_ARGS=%EXTRA_ARGS% -b 8M --max-fps 60"
+    set "VIDEO_ARGS=-b 8M --max-fps 60"
     set "MODE_LABEL=%MODE_LABEL% + Low-Latency"
 )
 shift
