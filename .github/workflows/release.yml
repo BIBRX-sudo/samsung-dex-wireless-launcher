@@ -25,12 +25,19 @@ jobs:
       - name: Publish DeXLauncher (single-file win-x64)
         run: dotnet publish src/DeXLauncher/DeXLauncher.csproj -c Release -r win-x64 -o publish
 
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash -Path "publish/DeXLauncher.exe" -Algorithm SHA256).Hash
+          Set-Content -Path "publish/DeXLauncher.exe.sha256" -Value "$hash  DeXLauncher.exe" -NoNewline
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: DeXLauncher-win-x64
           path: |
             publish/DeXLauncher.exe
+            publish/DeXLauncher.exe.sha256
             Launch_DeX.bat
 
       - name: Publish GitHub Release
@@ -40,4 +47,5 @@ jobs:
           generate_release_notes: true
           files: |
             publish/DeXLauncher.exe
+            publish/DeXLauncher.exe.sha256
             Launch_DeX.bat

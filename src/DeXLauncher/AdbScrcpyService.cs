@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -494,11 +495,80 @@ internal static class AdbScrcpyService
         };
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DEVMODEW
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmDeviceName;
+        public short dmSpecVersion;
+        public short dmDriverVersion;
+        public short dmSize;
+        public short dmDriverExtra;
+        public int dmFields;
+        public int dmPositionX;
+        public int dmPositionY;
+        public int dmDisplayOrientation;
+        public int dmDisplayFixedOutput;
+        public short dmColor;
+        public short dmDuplex;
+        public short dmYResolution;
+        public short dmTTOption;
+        public short dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel;
+        public int dmPelsWidth;
+        public int dmPelsHeight;
+        public int dmDisplayFlags;
+        public int dmDisplayFrequency;
+        public int dmICMMethod;
+        public int dmICMIntent;
+        public int dmMediaType;
+        public int dmDitherType;
+        public int dmReserved1;
+        public int dmReserved2;
+        public int dmPanningWidth;
+        public int dmPanningHeight;
+    }
+
+    private const int ENUM_CURRENT_SETTINGS = -1;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplaySettingsW(string? lpszDeviceName, int iModeNum, ref DEVMODEW lpDevMode);
+
+    private static (int Width, int Height) GetPhysicalPrimaryResolution()
+    {
+        try
+        {
+            DEVMODEW dm = new()
+            {
+                dmSize = (short)Marshal.SizeOf<DEVMODEW>()
+            };
+
+            string? deviceName = Screen.PrimaryScreen?.DeviceName;
+            if (EnumDisplaySettingsW(deviceName, ENUM_CURRENT_SETTINGS, ref dm) && dm.dmPelsWidth > 0 && dm.dmPelsHeight > 0)
+            {
+                return (dm.dmPelsWidth, dm.dmPelsHeight);
+            }
+
+            if (EnumDisplaySettingsW(null, ENUM_CURRENT_SETTINGS, ref dm) && dm.dmPelsWidth > 0 && dm.dmPelsHeight > 0)
+            {
+                return (dm.dmPelsWidth, dm.dmPelsHeight);
+            }
+        }
+        catch
+        {
+            // Fall back to Screen.PrimaryScreen.Bounds if P/Invoke fails.
+        }
+
+        Rectangle bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        return (bounds.Width, bounds.Height);
+    }
+
     public static (string Spec, string Label) ComputeAutoMatchDisplay()
     {
-        Rectangle bounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
-        int w = bounds.Width;
-        int h = bounds.Height;
+        (int w, int h) = GetPhysicalPrimaryResolution();
 
         if (w == 2560 && h == 1600) return ("2560x1600/280", "Auto: 2560x1600 @ 280 DPI");
         if (w == 2560 && h == 1440) return ("2560x1440/240", "Auto: 2560x1440 @ 240 DPI");
@@ -565,7 +635,7 @@ internal static class AdbScrcpyService
             ?? throw new InvalidOperationException("Failed to start scrcpy.exe.");
     }
 
-    public static string CreateDesktopShortcut(string scrcpyExe)
+    public static string CreateDesktopShortcut()
     {
         string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         string shortcutPath = Path.Combine(desktop, "Samsung DeX.lnk");
@@ -600,7 +670,7 @@ internal static class AdbScrcpyService
         Type scType = shortcut.GetType();
         scType.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, shortcut, [exePath]);
         scType.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, shortcut, [workDir]);
-        scType.InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, shortcut, [$"{scrcpyExe},0"]);
+        scType.InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, shortcut, [$"{exePath},0"]);
         scType.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, shortcut, ["Launch Samsung DeX Wirelessly via scrcpy 5.2+"]);
         scType.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, shortcut, null);
 
@@ -660,3 +730,4 @@ internal static class AdbScrcpyService
         return new CommandResult(proc.ExitCode, stdOut, stdErr);
     }
 }
+

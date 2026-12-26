@@ -10,14 +10,14 @@ internal sealed class MainForm : Form
     private bool _busy;
 
     private readonly StatusPill _statusPill;
-    private readonly TextBox _txtIp;
+    private readonly RoundedTextBox _txtIp;
     private readonly RoundedButton _btnScan;
     private readonly RoundedButton _btnUsbRefresh;
-    private readonly TextBox _txtPairEndpoint;
-    private readonly TextBox _txtPairCode;
+    private readonly RoundedTextBox _txtPairEndpoint;
+    private readonly RoundedTextBox _txtPairCode;
     private readonly RoundedButton _btnPair;
     private readonly Label _lblPairFeedback;
-    private readonly ComboBox _cmbResolution;
+    private readonly DarkDropdown _cmbResolution;
     private readonly Label _lblAutoMatchHint;
     private readonly ToggleSwitch _tglH265;
     private readonly ToggleSwitch _tglScreenOff;
@@ -25,15 +25,15 @@ internal sealed class MainForm : Form
     private readonly ToggleSwitch _tglAutoWake;
     private readonly RoundedButton _btnLaunch;
     private readonly RoundedButton _btnShortcut;
-    private readonly Label _lblFooterStatus;
     private readonly Label _lblActionMessage;
+    private readonly Label _lblFooterStatus;
 
     public MainForm()
     {
         _config = AppConfig.Load();
 
-        Text = "Samsung DeX Launcher v2.0.0";
-        ClientSize = new Size(600, 728);
+        Text = "Samsung DeX Launcher v2.1.0";
+        ClientSize = new Size(600, 770);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -44,60 +44,79 @@ internal sealed class MainForm : Form
         AutoScaleDimensions = new SizeF(96f, 96f);
         DoubleBuffered = true;
 
+        try
+        {
+            Icon? assoc = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            if (assoc is not null)
+            {
+                Icon = assoc;
+            }
+        }
+        catch
+        {
+            // Ignore icon extraction errors on restricted environments.
+        }
+
         // ----- Header -----
+        HeaderIconBadge iconBadge = new()
+        {
+            BadgeIcon = Icon,
+            Location = new Point(24, 19),
+            Size = new Size(42, 42)
+        };
+        Controls.Add(iconBadge);
+
         Label lblTitle = new()
         {
             Text = "Samsung DeX Launcher",
-            Font = new Font("Segoe UI Semibold", 17f, FontStyle.Bold),
+            Font = new Font("Segoe UI Semibold", 15.5f, FontStyle.Bold),
             ForeColor = Theme.TextPrimary,
             BackColor = Theme.BgMain,
+            UseMnemonic = false,
             AutoSize = true,
-            Location = new Point(24, 20)
+            Location = new Point(78, 16)
         };
         Controls.Add(lblTitle);
 
         Label lblSubtitle = new()
         {
-            Text = "v2.0.0  ·  Wireless Desktop for One UI 8 & 9+",
-            Font = new Font("Segoe UI", 9f, FontStyle.Regular),
+            Text = "v2.1.0  ·  Wireless Desktop for One UI 8 & 9+",
+            Font = new Font("Segoe UI", 8.8f, FontStyle.Regular),
             ForeColor = Theme.TextSecondary,
             BackColor = Theme.BgMain,
+            UseMnemonic = false,
             AutoSize = true,
-            Location = new Point(26, 52)
+            Location = new Point(79, 46)
         };
         Controls.Add(lblSubtitle);
 
         _statusPill = new StatusPill
         {
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(358, 28)
+            Location = new Point(400, 26)
         };
         _statusPill.UpdateStatus("Ready to Connect", BadgeTone.Neutral);
         _statusPill.Left = ClientSize.Width - 24 - _statusPill.Width;
         Controls.Add(_statusPill);
 
-        // ----- Card 1: Device Connection -----
+        // ----- Card 1: Device & Connection -----
         RoundedCard cardConn = new()
         {
-            Location = new Point(24, 88),
-            Size = new Size(552, 206)
+            Location = new Point(24, 84),
+            Size = new Size(552, 218)
         };
         Controls.Add(cardConn);
 
-        cardConn.Controls.Add(MakeSectionLabel("DEVICE CONNECTION", 18, 14));
+        cardConn.Controls.Add(MakeSectionLabel("DEVICE & CONNECTION", 18, 14));
 
-        Label lblIp = new()
+        cardConn.Controls.Add(MakeFieldLabel("Phone IP Address (or IP:Port)", 18, 38));
+
+        _txtIp = new RoundedTextBox
         {
-            Text = "Phone IP Address (or IP:Port)",
-            Font = new Font("Segoe UI", 8.8f),
-            ForeColor = Theme.TextSecondary,
-            BackColor = Theme.BgCard,
-            AutoSize = true,
-            Location = new Point(18, 38)
+            Location = new Point(18, 60),
+            Size = new Size(304, 36),
+            PlaceholderText = "192.168.1.42  or  192.168.1.42:41235"
         };
-        cardConn.Controls.Add(lblIp);
-
-        _txtIp = MakeDarkTextBox(new Point(18, 60), new Size(304, 32), "192.168.1.42  or  192.168.1.42:41235");
         _txtIp.TextChanged += (_, _) =>
         {
             if (_loadingConfig) return;
@@ -110,12 +129,12 @@ internal sealed class MainForm : Form
         {
             Text = "Auto-Scan Wi-Fi",
             Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold),
-            Location = new Point(332, 58),
-            Size = new Size(134, 34),
-            NormalColor = Theme.Secondary,
-            HoverColor = Theme.SecondaryHover,
+            Location = new Point(330, 60),
+            Size = new Size(134, 36),
+            NormalColor = Theme.BgControl,
+            HoverColor = Theme.BgControlHover,
             PressedColor = Theme.PrimaryPressed,
-            BorderColor = Theme.Border
+            BorderColor = Theme.BorderSubtle
         };
         _btnScan.Click += async (_, _) => await RunSubnetScanAsync();
         cardConn.Controls.Add(_btnScan);
@@ -124,23 +143,23 @@ internal sealed class MainForm : Form
         {
             Text = "USB",
             Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold),
-            Location = new Point(474, 58),
-            Size = new Size(60, 34),
-            NormalColor = Theme.Secondary,
-            HoverColor = Theme.SecondaryHover,
+            Location = new Point(472, 60),
+            Size = new Size(62, 36),
+            NormalColor = Theme.BgControl,
+            HoverColor = Theme.BgControlHover,
             PressedColor = Theme.PrimaryPressed,
-            BorderColor = Theme.Border
+            BorderColor = Theme.BorderSubtle
         };
         _btnUsbRefresh.Click += async (_, _) => await DetectUsbAsync(announceMissing: true);
         cardConn.Controls.Add(_btnUsbRefresh);
 
-        Panel divider = new()
+        Panel divider1 = new()
         {
             BackColor = Theme.Border,
-            Location = new Point(18, 108),
+            Location = new Point(18, 112),
             Size = new Size(516, 1)
         };
-        cardConn.Controls.Add(divider);
+        cardConn.Controls.Add(divider1);
 
         Label lblPairTitle = new()
         {
@@ -148,28 +167,39 @@ internal sealed class MainForm : Form
             Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold),
             ForeColor = Theme.TextPrimary,
             BackColor = Theme.BgCard,
+            UseMnemonic = false,
             AutoSize = true,
-            Location = new Point(18, 118)
+            Location = new Point(18, 124)
         };
         cardConn.Controls.Add(lblPairTitle);
 
-        _txtPairEndpoint = MakeDarkTextBox(new Point(18, 144), new Size(256, 30), "Pairing IP:Port  (e.g. 192.168.1.42:37123)");
+        _txtPairEndpoint = new RoundedTextBox
+        {
+            Location = new Point(18, 149),
+            Size = new Size(256, 34),
+            PlaceholderText = "Pairing IP:Port  (e.g. 192.168.1.42:37123)"
+        };
         cardConn.Controls.Add(_txtPairEndpoint);
 
-        _txtPairCode = MakeDarkTextBox(new Point(284, 144), new Size(150, 30), "6-digit code");
-        _txtPairCode.MaxLength = 10;
+        _txtPairCode = new RoundedTextBox
+        {
+            Location = new Point(282, 149),
+            Size = new Size(154, 34),
+            PlaceholderText = "6-digit code",
+            MaxLength = 10
+        };
         cardConn.Controls.Add(_txtPairCode);
 
         _btnPair = new RoundedButton
         {
             Text = "Pair",
             Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold),
-            Location = new Point(444, 142),
-            Size = new Size(90, 32),
-            NormalColor = Theme.Secondary,
-            HoverColor = Theme.SecondaryHover,
+            Location = new Point(444, 149),
+            Size = new Size(90, 34),
+            NormalColor = Theme.BgControl,
+            HoverColor = Theme.BgControlHover,
             PressedColor = Theme.PrimaryPressed,
-            BorderColor = Theme.Border
+            BorderColor = Theme.BorderSubtle
         };
         _btnPair.Click += async (_, _) => await PairDeviceAsync();
         cardConn.Controls.Add(_btnPair);
@@ -177,11 +207,12 @@ internal sealed class MainForm : Form
         _lblPairFeedback = new Label
         {
             Text = "Use this after a phone reboot if you don't have a USB cable nearby.",
-            Font = new Font("Segoe UI", 8.2f),
+            Font = new Font("Segoe UI", 8.1f),
             ForeColor = Theme.TextMuted,
             BackColor = Theme.BgCard,
+            UseMnemonic = false,
             AutoSize = false,
-            Location = new Point(18, 179),
+            Location = new Point(18, 190),
             Size = new Size(516, 18)
         };
         cardConn.Controls.Add(_lblPairFeedback);
@@ -189,53 +220,40 @@ internal sealed class MainForm : Form
         // ----- Card 2: Display & Performance -----
         RoundedCard cardDisplay = new()
         {
-            Location = new Point(24, 308),
-            Size = new Size(552, 274)
+            Location = new Point(24, 316),
+            Size = new Size(552, 294)
         };
         Controls.Add(cardDisplay);
 
         cardDisplay.Controls.Add(MakeSectionLabel("DISPLAY & PERFORMANCE", 18, 14));
 
-        Label lblRes = new()
-        {
-            Text = "Resolution & DPI",
-            Font = new Font("Segoe UI", 8.8f),
-            ForeColor = Theme.TextSecondary,
-            BackColor = Theme.BgCard,
-            AutoSize = true,
-            Location = new Point(18, 38)
-        };
-        cardDisplay.Controls.Add(lblRes);
+        cardDisplay.Controls.Add(MakeFieldLabel("Resolution & DPI", 18, 38));
 
         _lblAutoMatchHint = new Label
         {
             Text = string.Empty,
-            Font = new Font("Segoe UI", 8.3f),
+            Font = new Font("Segoe UI Semibold", 8.3f, FontStyle.Bold),
             ForeColor = Theme.Primary,
             BackColor = Theme.BgCard,
             TextAlign = ContentAlignment.MiddleRight,
+            UseMnemonic = false,
             AutoSize = false,
-            Location = new Point(260, 37),
-            Size = new Size(274, 19)
+            Location = new Point(240, 37),
+            Size = new Size(294, 19)
         };
         cardDisplay.Controls.Add(_lblAutoMatchHint);
 
-        _cmbResolution = new ComboBox
+        _cmbResolution = new DarkDropdown
         {
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            BackColor = Theme.BgInput,
-            ForeColor = Theme.TextPrimary,
-            FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 9.5f),
             Location = new Point(18, 60),
-            Size = new Size(516, 32)
+            Size = new Size(516, 36)
         };
-        _cmbResolution.Items.AddRange([
+        _cmbResolution.SetItems([
             "Auto-Match PC Screen (Recommended)",
             "1080p Standard (1920x1080 @ 160 DPI)",
             "2K QHD Sharp (2560x1440 @ 240 DPI)",
             "16:10 WQXGA Large UI (2560x1600 @ 280 DPI)"
-        ]);
+        ], _config.ResolutionPresetIndex);
         _cmbResolution.SelectedIndexChanged += (_, _) =>
         {
             UpdateAutoMatchHint();
@@ -245,30 +263,38 @@ internal sealed class MainForm : Form
         };
         cardDisplay.Controls.Add(_cmbResolution);
 
+        Panel divider2 = new()
+        {
+            BackColor = Theme.Border,
+            Location = new Point(18, 110),
+            Size = new Size(516, 1)
+        };
+        cardDisplay.Controls.Add(divider2);
+
         _tglH265 = AddToggleRow(
             cardDisplay,
-            108,
+            122,
             "Sharp H.265 + High Bitrate (25 Mbps)",
             "Adds --video-codec=h265 --video-bit-rate=25M for crisp text");
         _tglH265.CheckedChanged += (_, _) => SaveToggles();
 
         _tglScreenOff = AddToggleRow(
             cardDisplay,
-            146,
+            164,
             "Turn Off Phone Screen While in DeX",
             "Saves battery and keeps your Galaxy cool (--turn-screen-off)");
         _tglScreenOff.CheckedChanged += (_, _) => SaveToggles();
 
         _tglAudio = AddToggleRow(
             cardDisplay,
-            184,
+            206,
             "Route Phone Audio to PC",
             "Streams phone sound to Windows (off adds --no-audio)");
         _tglAudio.CheckedChanged += (_, _) => SaveToggles();
 
         _tglAutoWake = AddToggleRow(
             cardDisplay,
-            222,
+            248,
             "Auto-Wake Display on Launch",
             "Sends KEYCODE_WAKEUP so DeX never starts on a blank screen");
         _tglAutoWake.CheckedChanged += (_, _) => SaveToggles();
@@ -277,9 +303,9 @@ internal sealed class MainForm : Form
         _btnLaunch = new RoundedButton
         {
             Text = "Launch Samsung DeX",
-            Font = new Font("Segoe UI Semibold", 11.5f, FontStyle.Bold),
-            Location = new Point(24, 598),
-            Size = new Size(552, 48),
+            Font = new Font("Segoe UI Semibold", 11f, FontStyle.Bold),
+            Location = new Point(24, 624),
+            Size = new Size(552, 46),
             CornerRadius = 10,
             NormalColor = Theme.Primary,
             HoverColor = Theme.PrimaryHover,
@@ -291,14 +317,14 @@ internal sealed class MainForm : Form
         _btnShortcut = new RoundedButton
         {
             Text = "Create Desktop Shortcut",
-            Font = new Font("Segoe UI Semibold", 8.8f, FontStyle.Bold),
-            Location = new Point(24, 656),
-            Size = new Size(188, 30),
-            CornerRadius = 7,
-            NormalColor = Theme.Secondary,
-            HoverColor = Theme.SecondaryHover,
+            Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
+            Location = new Point(24, 678),
+            Size = new Size(552, 36),
+            CornerRadius = 8,
+            NormalColor = Theme.BgControl,
+            HoverColor = Theme.BgControlHover,
             PressedColor = Theme.PrimaryPressed,
-            BorderColor = Theme.Border
+            BorderColor = Theme.BorderSubtle
         };
         _btnShortcut.Click += (_, _) => CreateShortcut();
         Controls.Add(_btnShortcut);
@@ -306,25 +332,27 @@ internal sealed class MainForm : Form
         _lblActionMessage = new Label
         {
             Text = string.Empty,
-            Font = new Font("Segoe UI", 8.5f),
+            Font = new Font("Segoe UI", 8.2f),
             ForeColor = Theme.TextSecondary,
             BackColor = Theme.BgMain,
-            TextAlign = ContentAlignment.MiddleRight,
+            TextAlign = ContentAlignment.MiddleCenter,
+            UseMnemonic = false,
             AutoSize = false,
-            Location = new Point(220, 656),
-            Size = new Size(356, 30)
+            Location = new Point(24, 718),
+            Size = new Size(552, 18)
         };
         Controls.Add(_lblActionMessage);
 
-        // ----- Footer -----
+        // ----- Footer (tight fit, zero dead space) -----
         _lblFooterStatus = new Label
         {
             Text = "Checking scrcpy installation...",
             Font = new Font("Segoe UI", 8.3f),
             ForeColor = Theme.TextMuted,
             BackColor = Theme.BgMain,
+            UseMnemonic = false,
             AutoSize = true,
-            Location = new Point(26, 698)
+            Location = new Point(26, 742)
         };
         Controls.Add(_lblFooterStatus);
 
@@ -336,8 +364,9 @@ internal sealed class MainForm : Form
             ActiveLinkColor = Theme.Primary,
             VisitedLinkColor = Theme.TextSecondary,
             BackColor = Theme.BgMain,
+            UseMnemonic = false,
             AutoSize = true,
-            Location = new Point(468, 698)
+            Location = new Point(460, 742)
         };
         lnkGithub.LinkClicked += (_, _) =>
         {
@@ -356,8 +385,18 @@ internal sealed class MainForm : Form
         lnkGithub.Left = ClientSize.Width - 24 - lnkGithub.PreferredWidth;
         Controls.Add(lnkGithub);
 
+        // Fit bottom tightly to footer controls.
+        int footerBottom = Math.Max(_lblFooterStatus.Bottom, lnkGithub.Bottom);
+        ClientSize = new Size(600, footerBottom + 14);
+
         LoadConfigIntoUi();
         Shown += async (_, _) => await InitializeAsync();
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Theme.ApplyWindows11DarkFrame(Handle, roundedCorners: true);
     }
 
     private static Label MakeSectionLabel(string text, int x, int y) => new()
@@ -366,19 +405,20 @@ internal sealed class MainForm : Form
         Font = new Font("Segoe UI Semibold", 7.8f, FontStyle.Bold),
         ForeColor = Theme.Primary,
         BackColor = Theme.BgCard,
+        UseMnemonic = false,
         AutoSize = true,
         Location = new Point(x, y)
     };
 
-    private static TextBox MakeDarkTextBox(Point location, Size size, string placeholder) => new()
+    private static Label MakeFieldLabel(string text, int x, int y) => new()
     {
-        Location = location,
-        Size = size,
-        BackColor = Theme.BgInput,
-        ForeColor = Theme.TextPrimary,
-        BorderStyle = BorderStyle.FixedSingle,
-        Font = new Font("Segoe UI", 9.5f),
-        PlaceholderText = placeholder
+        Text = text,
+        Font = new Font("Segoe UI", 8.8f),
+        ForeColor = Theme.TextSecondary,
+        BackColor = Theme.BgCard,
+        UseMnemonic = false,
+        AutoSize = true,
+        Location = new Point(x, y)
     };
 
     private ToggleSwitch AddToggleRow(RoundedCard card, int y, string title, string subtitle)
@@ -386,9 +426,10 @@ internal sealed class MainForm : Form
         Label lblTitle = new()
         {
             Text = title,
-            Font = new Font("Segoe UI Semibold", 9.2f, FontStyle.Bold),
+            Font = new Font("Segoe UI Semibold", 9.1f, FontStyle.Bold),
             ForeColor = Theme.TextPrimary,
             BackColor = Theme.BgCard,
+            UseMnemonic = false,
             AutoSize = true,
             Location = new Point(18, y)
         };
@@ -400,6 +441,7 @@ internal sealed class MainForm : Form
             Font = new Font("Segoe UI", 7.9f),
             ForeColor = Theme.TextMuted,
             BackColor = Theme.BgCard,
+            UseMnemonic = false,
             AutoSize = true,
             Location = new Point(18, y + 18)
         };
@@ -407,7 +449,7 @@ internal sealed class MainForm : Form
 
         ToggleSwitch toggle = new()
         {
-            Location = new Point(490, y + 6)
+            Location = new Point(490, y + 7)
         };
         card.Controls.Add(toggle);
         return toggle;
@@ -481,8 +523,8 @@ internal sealed class MainForm : Form
         {
             _lblFooterStatus.Text = "scrcpy setup failed";
             SetStatus("Setup Error", BadgeTone.Error);
-            _lblActionMessage.Text = ex.Message;
             _lblActionMessage.ForeColor = Theme.Error;
+            _lblActionMessage.Text = ex.Message;
         }
         finally
         {
@@ -577,7 +619,6 @@ internal sealed class MainForm : Form
             _config.LastIp = best.Ip;
             _config.Save();
 
-            // Clean up any other probes so ADB only keeps the selected device.
             foreach (DetectedDevice other in found.Skip(1))
             {
                 await AdbScrcpyService.RunProcessAsync(_tools.AdbExe, ["disconnect", other.Endpoint], 3000);
@@ -786,18 +827,11 @@ internal sealed class MainForm : Form
 
     private void CreateShortcut()
     {
-        if (_tools is null)
-        {
-            _lblActionMessage.ForeColor = Theme.Warning;
-            _lblActionMessage.Text = "Wait for scrcpy setup to finish so the icon can be applied.";
-            return;
-        }
-
         try
         {
-            string path = AdbScrcpyService.CreateDesktopShortcut(_tools.ScrcpyExe);
+            string path = AdbScrcpyService.CreateDesktopShortcut();
             _lblActionMessage.ForeColor = Theme.Success;
-            _lblActionMessage.Text = $"Created shortcut: {Path.GetFileName(path)}";
+            _lblActionMessage.Text = $"Created Desktop shortcut: {Path.GetFileName(path)}";
         }
         catch (Exception ex)
         {
