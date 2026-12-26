@@ -16,8 +16,8 @@
     <Description>Lightweight native Windows GUI companion launcher for wireless Samsung DeX powered by scrcpy 5.2+.</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
 </Project>
+
